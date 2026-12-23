@@ -59,10 +59,26 @@ email:
   # Also attach report.html. The inline body loses its sparklines because Gmail strips
   # SVG; the attachment opens with everything intact.
   attach_report: true
+  # "digest": the watch loop stops emailing every newly flagged name. Instead
+  # `fi-agent digest` (deploy/com.fi-agent.digest.plist, 4:30 PM weekdays) sends one
+  # end-of-day email, and a run only emails the same day when a name moves
+  # urgent_multiple times its own move_threshold_pct, once per name per day.
+  # "per_run": the original behaviour.
+  mode: digest
+  urgent_multiple: 2.0
   #
   # The password is NOT set here. Put a Gmail App Password in a .env file at the
   # project root:   FI_AGENT_SMTP_PASSWORD=your16charapppassword
   # .env is gitignored. See deploy-run.md for how to create the App Password.
+
+digest:
+  # A move beyond what SPY explains only counts at the close when it is at least this
+  # share of the name's own threshold (and at least screening.idio_threshold_pct).
+  # Keeps high-beta names with wide thresholds (BE at 15%) from appearing every day.
+  residual_share: 0.5
+  headlines_per_name: 2
+  # Take one data-only run at digest time so the figures are closing ones.
+  refresh: true
 
 notion:
   # Publishes the report to a Notion database: one row per trading day (New York time),

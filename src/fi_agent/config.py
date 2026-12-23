@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import yaml
 from pydantic import BaseModel, Field
@@ -77,10 +77,29 @@ class EmailSettings(BaseModel):
     use_tls: bool = True
     attach_report: bool = False
     timeout_s: int = 30
+    # "per_run": email whenever a name newly flags (the original behaviour).
+    # "digest": no per-run email; one end-of-day digest from `fi-agent digest`, plus a
+    # same-day alert only when a name moves `urgent_multiple` times its own threshold.
+    mode: Literal["per_run", "digest"] = "per_run"
+    urgent_multiple: float = Field(default=2.0, gt=0.0)
 
     @property
     def is_configured(self) -> bool:
         return bool(self.enabled and self.to and self.from_address and self.smtp_host)
+
+
+class DigestSettings(BaseModel):
+    """The end-of-day digest built by `fi-agent digest`."""
+
+    # A beta-adjusted residual only counts as a real move at the close when it is at
+    # least this share of the name's own move threshold (and at least
+    # screening.idio_threshold_pct). Without it a high-beta name with a wide threshold
+    # flags on the residual rule almost every day.
+    residual_share: float = Field(default=0.5, ge=0.0)
+    headlines_per_name: int = Field(default=2, ge=0)
+    # Take one fresh data-only run before building the digest, so the figures are the
+    # closing ones rather than the last intraday cycle's.
+    refresh: bool = True
 
 
 class NotionSettings(BaseModel):
@@ -112,6 +131,7 @@ class Settings(BaseModel):
     news: NewsSettings = Field(default_factory=NewsSettings)
     run: RunSettings = Field(default_factory=RunSettings)
     email: EmailSettings = Field(default_factory=EmailSettings)
+    digest: DigestSettings = Field(default_factory=DigestSettings)
     notion: NotionSettings = Field(default_factory=NotionSettings)
     paths: PathSettings = Field(default_factory=PathSettings)
 
@@ -136,6 +156,11 @@ class TickerConfig(BaseModel):
 
     def display_name(self) -> str:
         return self.name or self.symbol
+
+
+def move_threshold(ticker: TickerConfig, settings: ScreeningSettings) -> float:
+    """The ticker's own move threshold, falling back to the global one."""
+    return ticker.move_threshold_pct or settings.move_threshold_pct
 
 
 class Watchlist(BaseModel):

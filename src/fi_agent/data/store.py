@@ -57,6 +57,12 @@ CREATE TABLE IF NOT EXISTS flagged (
     flagged_at  TEXT NOT NULL,
     PRIMARY KEY (run_id, symbol)
 );
+CREATE TABLE IF NOT EXISTS alerts (
+    day         TEXT NOT NULL,
+    symbol      TEXT NOT NULL,
+    alerted_at  TEXT NOT NULL,
+    PRIMARY KEY (day, symbol)
+);
 CREATE INDEX IF NOT EXISTS idx_snapshots_symbol ON snapshots(symbol, ts);
 CREATE INDEX IF NOT EXISTS idx_flagged_run ON flagged(run_id);
 """
@@ -175,6 +181,20 @@ class Store:
             "SELECT symbol FROM flagged WHERE run_id = ?", (row["run_id"],)
         ).fetchall()
         return {r["symbol"] for r in rows}
+
+    # -- same-day urgent alerts (digest mode) -------------------------------------------
+
+    def alerted_on(self, day: str) -> set[str]:
+        """Symbols that already had an urgent alert on this trading day (YYYY-MM-DD)."""
+        rows = self.conn.execute("SELECT symbol FROM alerts WHERE day = ?", (day,)).fetchall()
+        return {r["symbol"] for r in rows}
+
+    def mark_alerted(self, day: str, symbols: list[str]) -> None:
+        self.conn.executemany(
+            "INSERT OR REPLACE INTO alerts (day, symbol, alerted_at) VALUES (?,?,?)",
+            [(day, symbol, _now()) for symbol in symbols],
+        )
+        self.conn.commit()
 
     # -- run bookkeeping ---------------------------------------------------------------
 

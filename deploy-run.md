@@ -194,6 +194,47 @@ sparklines intact, set `attach_report: true` in `config/settings.yaml`.
 
 ---
 
+## Part 3b — One daily digest instead of per-run emails
+
+`config/settings.yaml` ships with `email.mode: digest`. The 30-minute watch loop then
+stops emailing every newly flagged name, and one digest goes out after the close. A run
+only emails during the day when a name moves twice its own `move_threshold_pct`
+(`email.urgent_multiple`), and only once per name per day.
+
+The watch loop reads the config on every cycle, so the change takes effect on its next
+run. Load the digest schedule at the same time, or you will get no watchlist email at
+all until you do:
+
+```bash
+cp /Users/kwood/projects/coding-repos/fi-agent/deploy/com.fi-agent.digest.plist ~/Library/LaunchAgents/
+launchctl load -w ~/Library/LaunchAgents/com.fi-agent.digest.plist
+```
+
+It runs `fi-agent digest` at 4:30 PM local time, Monday to Friday. The digest first takes
+one data-only run so its figures are the closing ones, then reads every run from that day.
+On a holiday there are no watch runs, so it sends nothing.
+
+Check it without emailing:
+
+```bash
+.venv/bin/fi-agent digest --no-send --open
+```
+
+Rebuild a past day from its stored runs (no fresh data is fetched for a past date):
+
+```bash
+.venv/bin/fi-agent digest --date 2026-12-21 --no-send --open
+```
+
+To go back to an email per newly flagged name, set `email.mode: per_run` and unload the
+digest schedule:
+
+```bash
+launchctl unload ~/Library/LaunchAgents/com.fi-agent.digest.plist
+```
+
+---
+
 ## Part 4 — Keep it running
 
 This installs a **LaunchAgent**: macOS starts the agent when you log in, restarts it if

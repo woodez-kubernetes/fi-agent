@@ -343,3 +343,65 @@ def test_blank_password_reads_as_absent(monkeypatch):
     monkeypatch.setenv(PASSWORD_ENV, "   ")
     monkeypatch.setattr("fi_agent.notify.load_dotenv", lambda *a, **k: None)
     assert load_password() is None
+
+
+# -- digest mode: per-run mail only for urgent moves ----------------------------------
+
+
+def test_digest_mode_holds_an_ordinary_flag_for_the_digest(email_settings, finding, fake_smtp):
+    email_settings.mode = "digest"
+    result = maybe_send_report(
+        email_settings, [finding], ["NVDA"], set(), "<p>x</p>", thresholds={"NVDA": 4.5}
+    )
+    assert not result.sent
+    assert "digest" in result.detail
+    assert fake_smtp.instances == []
+
+
+def test_digest_mode_alerts_on_twice_the_threshold(email_settings, finding, fake_smtp):
+    email_settings.mode = "digest"
+    # NVDA is down 4.57%; with a 2.0% threshold that is past 2x.
+    result = maybe_send_report(
+        email_settings, [finding], ["NVDA"], {"NVDA"}, "<p>x</p>", thresholds={"NVDA": 2.0}
+    )
+    assert result.sent
+    assert result.symbols == ["NVDA"]
+    sent = fake_smtp.instances[0].messages[0]
+    assert sent["Subject"].startswith("[fi-agent] Urgent: NVDA")
+
+
+def test_digest_mode_alerts_once_per_name_per_day(email_settings, finding, fake_smtp):
+    email_settings.mode = "digest"
+    result = maybe_send_report(
+        email_settings,
+        [finding],
+        ["NVDA"],
+        set(),
+        "<p>x</p>",
+        thresholds={"NVDA": 2.0},
+        already_alerted={"NVDA"},
+    )
+    assert not result.sent
+    assert fake_smtp.instances == []
+
+
+def test_digest_mode_ignores_names_without_a_threshold(email_settings, finding, fake_smtp):
+    email_settings.mode = "digest"
+    result = maybe_send_report(email_settings, [finding], ["NVDA"], set(), "<p>x</p>")
+    assert not result.sent
+
+
+def test_force_still_sends_in_digest_mode(email_settings, finding, fake_smtp):
+    email_settings.mode = "digest"
+    result = maybe_send_report(
+        email_settings, [finding], ["NVDA"], {"NVDA"}, "<p>x</p>", force=True
+    )
+    assert result.sent
+    assert "Urgent" not in fake_smtp.instances[0].messages[0]["Subject"]
+
+
+def test_store_remembers_urgent_alerts_per_day(tmp_path):
+    with Store(tmp_path / "db.sqlite") as store:
+        store.mark_alerted("2026-12-21", ["VST"])
+        assert store.alerted_on("2026-12-21") == {"VST"}
+        assert store.alerted_on("2026-12-22") == set()
