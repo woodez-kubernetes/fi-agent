@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.fi-agent.digest</string>
+
+    <!-- Emails the end-of-day watchlist digest at 4:30 PM local time, Monday to Friday.
+         Pair with email.mode: digest in config/settings.yaml so the 30-minute watch
+         loop stops emailing every newly flagged name. On a holiday there are no watch
+         runs, so the digest sends nothing. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/kwood/projects/coding-repos/fi-agent/.venv/bin/fi-agent</string>
+        <string>digest</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/Users/kwood/projects/coding-repos/fi-agent</string>
+
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>16</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>16</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>16</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>16</integer><key>Minute</key><integer>30</integer></dict>
+        <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>16</integer><key>Minute</key><integer>30</integer></dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/Users/kwood/projects/coding-repos/fi-agent/logs/fi-agent-digest.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/kwood/projects/coding-repos/fi-agent/logs/fi-agent-digest.err.log</string>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+</dict>
+</plist>

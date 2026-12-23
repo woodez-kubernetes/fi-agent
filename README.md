@@ -105,6 +105,8 @@ Other commands:
 | `fi-agent doctor` | Check Ollama, market data, news feeds, email config, venv |
 | `fi-agent email-test` | Send one test email to verify SMTP |
 | `fi-agent run --force-email` | Email the current picture, ignoring the newly-flagged rule |
+| `fi-agent digest` | Email the end-of-day digest built from today's runs |
+| `fi-agent digest --date 2026-12-21 --no-send --open` | Rebuild a past day's digest without emailing it |
 | `fi-agent watchlist list/add/remove` | Manage `config/watchlist.yaml` |
 
 `replay` is the one to know about: it rebuilds the report from the saved `state.json`, so
@@ -129,6 +131,13 @@ Each run writes `reports/YYYY-MM-DD_HHMMSS/`:
 Set `email.enabled: true` in `config/settings.yaml` and the report is emailed when a
 ticker flags that was **not** flagged in the previous run — so a name that stays flagged
 all afternoon produces one message, not one per cycle.
+
+With `email.mode: digest` the per-run emails stop. `fi-agent digest`, scheduled at
+4:30 PM on weekdays, sends one email that sorts the watchlist into real moves at the
+close, names that flagged during the day but faded, and the quiet rest. A run still
+emails the same day when a name moves `urgent_multiple` (default 2x) its own threshold,
+once per name per day. Opening gaps alone, and a residual smaller than half a name's own
+threshold, do not count as real moves at the close.
 
 The SMTP password is never stored in config. It is read from `FI_AGENT_SMTP_PASSWORD`,
 in practice from a gitignored `.env`. Setup steps are in

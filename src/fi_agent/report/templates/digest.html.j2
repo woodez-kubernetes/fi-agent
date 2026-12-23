@@ -1,0 +1,104 @@
+{#- End-of-day watchlist digest. Email-safe: tables for layout, inline styles only,
+    no <style> block, no SVG, no CSS variables (Gmail strips or ignores all of them). -#}
+{%- set green = "#047857" -%}
+{%- set red = "#b91c1c" -%}
+{%- set muted = "#6b7280" -%}
+{%- set accent = "#1d4ed8" -%}
+{%- macro pct(value) -%}
+<span style="color:{{ green if value >= 0 else red }};">{{ "%+.2f"|format(value) }}%</span>
+{%- endmacro -%}
+{%- macro section(title) -%}
+<tr><td style="padding:22px 28px 4px 28px;">
+  <div style="font-size:13px;font-weight:600;color:{{ accent }};text-transform:uppercase;letter-spacing:.05em;">{{ title }}</div>
+</td></tr>
+{%- endmacro -%}
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Watchlist digest · {{ day_label }}</title></head>
+<body style="margin:0;padding:0;background:#f3f4f6;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;">
+<tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background:#ffffff;border-radius:8px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#1f2937;line-height:1.5;">
+
+<tr><td style="padding:24px 28px 8px 28px;">
+  <div style="font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:{{ muted }};">fi-agent · Watchlist digest</div>
+  <div style="font-size:22px;font-weight:600;color:#111827;margin-top:4px;">{{ day_label }}</div>
+  <div style="font-size:13px;color:{{ muted }};margin-top:4px;">
+    {{ d.benchmark }} {{ pct(d.benchmark_pct) }} · {{ d.real|length + d.faded|length + d.quiet|length }} names ·
+    {{ d.real|length }} real move{{ "" if d.real|length == 1 else "s" }} · {{ d.faded|length }} faded
+  </div>
+</td></tr>
+
+<tr><td style="padding:12px 28px 4px 28px;">
+  <div style="background:#f9fafb;border-left:3px solid {{ accent }};padding:12px 14px;font-size:15px;">{{ summary }}</div>
+</td></tr>
+
+{% if d.real %}
+{{ section("Real moves at the close") }}
+<tr><td style="padding:8px 28px 0 28px;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;border-collapse:collapse;">
+    <tr style="color:{{ muted }};font-size:12px;">
+      <td style="padding:6px 0;border-bottom:1px solid #e5e7eb;">Ticker</td>
+      <td align="right" style="padding:6px 0;border-bottom:1px solid #e5e7eb;">Last</td>
+      <td align="right" style="padding:6px 0;border-bottom:1px solid #e5e7eb;">Day</td>
+      <td align="right" style="padding:6px 0;border-bottom:1px solid #e5e7eb;">Vs {{ d.benchmark }}</td>
+      <td align="right" style="padding:6px 0;border-bottom:1px solid #e5e7eb;">Your threshold</td>
+      <td align="right" style="padding:6px 0;border-bottom:1px solid #e5e7eb;">Volume</td>
+    </tr>
+    {% for i in d.real %}
+    <tr>
+      <td style="padding:8px 0;border-bottom:1px solid #f3f4f6;"><b>{{ i.symbol }}</b> <span style="color:{{ muted }};">{{ i.name }}</span></td>
+      <td align="right" style="padding:8px 0;border-bottom:1px solid #f3f4f6;">{{ "%.2f"|format(i.price) }}</td>
+      <td align="right" style="padding:8px 0;border-bottom:1px solid #f3f4f6;font-weight:600;">{{ pct(i.pct_change) }}</td>
+      <td align="right" style="padding:8px 0;border-bottom:1px solid #f3f4f6;">{% if i.residual_pct is not none %}<span style="color:{{ green if i.residual_pct >= 0 else red }};">{{ "%+.2f"|format(i.residual_pct) }}</span>{% else %}—{% endif %}</td>
+      <td align="right" style="padding:8px 0;border-bottom:1px solid #f3f4f6;color:{{ muted }};">{{ "%.1f"|format(i.threshold) }}%</td>
+      <td align="right" style="padding:8px 0;border-bottom:1px solid #f3f4f6;">{% if i.volume_ratio is not none %}{{ "%.1f"|format(i.volume_ratio) }}x{% else %}—{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </table>
+</td></tr>
+{% for i in d.real %}
+<tr><td style="padding:16px 28px 0 28px;">
+  <div style="font-size:15px;font-weight:600;color:#111827;">{{ i.symbol }} · {{ i.name }} {{ pct(i.pct_change) }}</div>
+  <div style="font-size:13px;color:{{ muted }};margin:2px 0 6px 0;">
+    {% set why = i.reasons|join("; ") %}{{ why[:1]|upper }}{{ why[1:] }}.{% if i.first_flagged %} First flagged {{ local_time(i.first_flagged) }}.{% endif %}
+    {% if i.times_newly_flagged > 1 %} Dropped off and re-flagged {{ i.times_newly_flagged - 1 }} time{{ "" if i.times_newly_flagged == 2 else "s" }} during the day.{% endif %}
+  </div>
+  {% if i.analysis_headline %}<div style="font-size:14px;margin-bottom:6px;">{{ i.analysis_headline }} <span style="color:{{ muted }};font-size:12px;">(model-written)</span></div>{% endif %}
+  {% for a in i.headlines %}
+  <div style="font-size:14px;"><a href="{{ a.url }}" style="color:#111827;text-decoration:none;">{{ a.title }}</a></div>
+  <div style="font-size:12px;color:{{ muted }};margin-bottom:4px;">{{ a.source }}{% if a.published_at %} · {{ local_time(a.published_at) }}{% endif %}</div>
+  {% endfor %}
+</td></tr>
+{% endfor %}
+{% endif %}
+
+{% if d.faded %}
+{{ section("Flagged during the day, faded by the close") }}
+{% for i in d.faded %}
+<tr><td style="padding:6px 28px 0 28px;font-size:14px;">
+  <b>{{ i.symbol }}</b>{% if i.peak_pct is not none %} peaked {{ pct(i.peak_pct) }} at {{ local_time(i.peak_at) }}{% endif %} and closed {{ pct(i.pct_change) }} (your threshold {{ "%.1f"|format(i.threshold) }}%).
+  {% for a in i.headlines %}<span style="color:{{ muted }};font-size:12px;">{{ a.source }}: {{ a.title }}</span>{% endfor %}
+</td></tr>
+{% endfor %}
+{% endif %}
+
+{% if d.quiet %}
+{{ section("Rest of the watchlist") }}
+<tr><td style="padding:6px 28px 0 28px;font-size:13px;color:#374151;">
+  {% for i in d.quiet %}{{ i.symbol }} {{ pct(i.pct_change) }}{% if not loop.last %} &nbsp;·&nbsp; {% endif %}{% endfor %}
+</td></tr>
+{% endif %}
+
+<tr><td style="padding:24px 28px 24px 28px;">
+  <div style="border-top:1px solid #e5e7eb;padding-top:12px;font-size:12px;color:#9ca3af;line-height:1.6;">
+    Figures as of {{ local_time(d.as_of) }} ET, from {{ d.runs }} run{{ "" if d.runs == 1 else "s" }} today (yfinance). Names newly flagged {{ d.newly_flagged_events }} time{{ "" if d.newly_flagged_events == 1 else "s" }} during the day; each of those used to be an email.<br>
+    {% if d.urgent_alerts %}Urgent alerts sent today: {{ d.urgent_alerts|join(", ") }}.{% else %}No urgent alerts today.{% endif %}<br>
+    {% if d.llm_calls == 0 %}Narrative analysis: the local model answered no calls today.<br>{% endif %}
+    {% if d.errors %}Data problems in the last run: {{ d.errors|join("; ") }}<br>{% endif %}
+    Headlines are outlets' claims, not verified. This is a news monitoring tool, not investment advice.
+  </div>
+</td></tr>
+
+</table>
+</td></tr></table>
+</body></html>

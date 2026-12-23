@@ -17,7 +17,7 @@ import logging
 import os
 import smtplib
 import ssl
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email.message import EmailMessage
 from pathlib import Path
 
@@ -35,6 +35,8 @@ PASSWORD_ENV = "FI_AGENT_SMTP_PASSWORD"
 class SendResult:
     sent: bool
     detail: str
+    # The symbols the message was about, so digest mode can record urgent alerts.
+    symbols: list[str] = field(default_factory=list)
 
 
 def tls_context() -> ssl.SSLContext:
@@ -70,6 +72,29 @@ def load_password() -> str | None:
 def new_movers(current: list[str], previous: set[str]) -> list[str]:
     """Symbols flagged now that were not flagged in the previous run."""
     return [symbol for symbol in current if symbol not in previous]
+
+
+def urgent_movers(
+    findings: list[Finding],
+    thresholds: dict[str, float],
+    multiple: float,
+    already_alerted: set[str],
+) -> list[str]:
+    """Flagged symbols whose move is at least `multiple` times their own threshold and
+    that have not already had an urgent alert today.
+
+    Symbols without a known threshold never qualify: an urgent alert should only ever
+    come from a level the watchlist actually set.
+    """
+    urgent = []
+    for finding in findings:
+        symbol = finding.mover.symbol
+        threshold = thresholds.get(symbol)
+        if threshold is None or symbol in already_alerted:
+            continue
+        if abs(finding.mover.quote.pct_change) >= multiple * threshold:
+            urgent.append(symbol)
+    return urgent
 
 
 def subject_line(findings: list[Finding], symbols: list[str]) -> str:
@@ -181,8 +206,14 @@ def maybe_send_report(
     html: str,
     report_path: Path | None = None,
     force: bool = False,
+    thresholds: dict[str, float] | None = None,
+    already_alerted: set[str] | None = None,
 ) -> SendResult:
     """Send the report if, and only if, something has newly flagged.
+
+    In digest mode the per-run email is replaced by the end-of-day digest, and a run
+    only emails when a name moves `urgent_multiple` times its own threshold, once per
+    name per day (`already_alerted`).
 
     `force` overrides the newly-flagged rule and sends whatever the run found, for
     "email me the current picture" on demand. It does not override the enabled flag or
@@ -202,6 +233,18 @@ def maybe_send_report(
             return SendResult(False, "nothing flagged, so there is nothing to send")
         fresh = list(flagged)
         log.info("forcing email for all flagged tickers: %s", ", ".join(fresh))
+    elif settings.mode == "digest":
+        fresh = urgent_movers(
+            findings, thresholds or {}, settings.urgent_multiple, already_alerted or set()
+        )
+        if not fresh:
+            if flagged:
+                return SendResult(
+                    False,
+                    f"digest mode: nothing moved {settings.urgent_multiple:g}x its "
+                    "threshold, saved for the end-of-day digest",
+                )
+            return SendResult(False, "nothing flagged")
     else:
         fresh = new_movers(flagged, previously_flagged)
 
@@ -210,10 +253,15 @@ def maybe_send_report(
             return SendResult(False, "no newly flagged tickers since the last run")
         return SendResult(False, "nothing flagged")
 
-    log.info("emailing report for newly flagged: %s", ", ".join(fresh))
+    subject = subject_line(findings, fresh)
+    if settings.mode == "digest" and not force:
+        subject = subject.replace("[fi-agent] ", "[fi-agent] Urgent: ", 1)
+        log.info("urgent alert for: %s", ", ".join(fresh))
+    else:
+        log.info("emailing report for newly flagged: %s", ", ".join(fresh))
     message = build_message(
         settings,
-        subject_line(findings, fresh),
+        subject,
         html,
         text_summary(findings, fresh),
         report_path if settings.attach_report else None,
@@ -221,4 +269,6 @@ def maybe_send_report(
     result = send(settings, message)
     if not result.sent:
         log.warning("email not sent: %s", result.detail)
+    else:
+        result.symbols = list(fresh)
     return result

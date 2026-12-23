@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Annotated
 
@@ -14,6 +14,7 @@ from rich.console import Console
 from rich.logging import RichHandler
 from rich.table import Table
 
+from fi_agent import digest as digest_mod
 from fi_agent import notify
 from fi_agent import notion as notion_mod
 from fi_agent import publish as publish_mod
@@ -22,6 +23,7 @@ from fi_agent.config import (
     TickerConfig,
     load_settings,
     load_watchlist,
+    move_threshold,
     save_watchlist,
 )
 from fi_agent.data.market import market_is_open
@@ -175,6 +177,7 @@ def run(
         store.save_flagged(run_id, flagged_symbols)
         store.finish_run(run_id, len(findings), "ok", str(paths["dir"]))
 
+        today = digest_mod.trading_day(generated_at).isoformat()
         mail = notify.maybe_send_report(
             settings=settings.email,
             findings=findings,
@@ -183,7 +186,13 @@ def run(
             html=paths["html"].read_text(encoding="utf-8"),
             report_path=paths["html"],
             force=force_email,
+            thresholds={
+                t.symbol: move_threshold(t, settings.screening) for t in watchlist.tickers
+            },
+            already_alerted=store.alerted_on(today),
         )
+        if mail.sent and settings.email.mode == "digest" and not force_email:
+            store.mark_alerted(today, mail.symbols)
 
     page = notion_mod.maybe_publish(settings.notion, report_state, flagged_symbols)
 
@@ -428,6 +437,83 @@ def doctor(verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False) ->
     console.print(table)
 
     if not all(passed for _, passed, _ in checks):
+        raise typer.Exit(1)
+
+
+@app.command()
+def digest(
+    day: Annotated[
+        str | None,
+        typer.Option("--date", "-d", help="Trading day YYYY-MM-DD (default: today, New York)"),
+    ] = None,
+    refresh: Annotated[
+        bool | None,
+        typer.Option(
+            "--refresh/--no-refresh",
+            help="Take one fresh data-only run first so figures are closing ones "
+            "(default from config; never for a past --date)",
+        ),
+    ] = None,
+    send: Annotated[
+        bool, typer.Option("--send/--no-send", help="Email the digest (default: send)")
+    ] = True,
+    open_browser: Annotated[bool, typer.Option("--open")] = False,
+    verbose: Annotated[bool, typer.Option("--verbose", "-v")] = False,
+) -> None:
+    """Build the end-of-day digest from today's stored runs and email it."""
+    _configure_logging(verbose)
+    settings = load_settings()
+    watchlist = load_watchlist()
+    reports_dir = settings.reports_path
+
+    today = digest_mod.trading_day(datetime.now(UTC))
+    target = date.fromisoformat(day) if day else today
+
+    # No watch runs on the day means the market was closed (weekend or holiday). Do not
+    # take a refresh run then: it would report the previous session as today's.
+    if not digest_mod.runs_for_day(reports_dir, target):
+        console.print(f"[dim]No runs recorded on {target}; market closed, nothing to send.[/]")
+        return
+
+    do_refresh = settings.digest.refresh if refresh is None else refresh
+    if do_refresh and target == today:
+        console.print("[dim]Taking a closing data-only run...[/]")
+        run(
+            tickers=None,
+            no_llm=True,
+            open_browser=False,
+            email=False,
+            force_email=False,
+            notion=False,
+            verbose=verbose,
+        )
+
+    runs = digest_mod.runs_for_day(reports_dir, target)
+    with Store(settings.database_path) as store:
+        urgent = sorted(store.alerted_on(target.isoformat()))
+    built = digest_mod.build_digest(runs, watchlist, settings, urgent_alerts=urgent)
+
+    html = digest_mod.render_html(built)
+    out = reports_dir / f"digest-{target.isoformat()}.html"
+    out.write_text(html, encoding="utf-8")
+    console.print(f"[bold]Digest:[/] {out}")
+    if open_browser:
+        import webbrowser
+
+        webbrowser.open(out.resolve().as_uri())
+
+    if not send:
+        return
+    if not settings.email.is_configured:
+        console.print("[dim]Email:[/] not configured, digest written to disk only")
+        return
+    message = notify.build_message(
+        settings.email, digest_mod.subject_line(built), html, digest_mod.render_text(built)
+    )
+    result = notify.send(settings.email, message)
+    colour = "green" if result.sent else "red"
+    console.print(f"[{colour}]Email:[/] {result.detail}")
+    if not result.sent:
         raise typer.Exit(1)
 
 
